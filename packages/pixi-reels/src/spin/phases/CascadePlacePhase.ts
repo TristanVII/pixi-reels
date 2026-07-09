@@ -85,23 +85,24 @@ export class CascadePlacePhase extends ReelPhase<CascadePlacePhaseConfig> {
     reel.snapToGrid();
     reel.notifySpinEnd();
 
-    // Visibility split: SURVIVORS (offsetRows === 0) become visible
-    // immediately at grid Y; MOVERS stay at alpha=0 so they don't flash
-    // at grid Y for a frame between PlacePhase and CascadeDropInPhase
-    // moving them above the viewport. The DropIn phase reveals movers
-    // AFTER repositioning view.y, which produces a seamless drop-in.
+    // Visibility split (Colorful Play parity): SURVIVORS that don't move
+    // (offsetRows === 0) stay visible at grid Y. MOVERS are positioned at their
+    // drop-START Y (survivors that slide → their OLD row; new symbols → above the
+    // mask) and kept at alpha 1 — they are NEVER parked at alpha 0 at grid Y.
+    // Parking a mover at alpha 0 opened a one-frame vanish window: if a render
+    // frame landed in the place→drop handoff, every above-hole symbol blinked
+    // out. Reference slots (gates-of-fire-horse) never hide survivors — they
+    // tween the same sprite's y with alpha pinned to 1 — so we mirror that here.
     const offsets = computeDropOffsets(
       reel.visibleRows,
       this._config.winnerRows,
       { initial: this._config.initial },
     );
     // Big symbols: every occupied cell of a block resolves to the SAME anchor
-    // view. Reveal it ONCE, keyed on the first visible row of the block
-    // (top-to-bottom), so the anchor's alpha reflects whether the BLOCK moves
-    // (mover ⇒ 0, stays hidden until the drop-in repositions it). Without the
-    // dedup the last occupied row wins, leaving a mover-anchor at alpha 1 at
-    // its grid Y. it flashes fully-formed there for a frame before the drop-in
-    // yanks it back up to fall again ("snap then re-drop").
+    // view. Position it ONCE, keyed on the first visible row of the block
+    // (top-to-bottom), so a moving block's anchor is placed at its single
+    // drop-start Y rather than being repositioned per occupied row.
+    const cellHeight = reel.motion.slotHeight;
     const placedSymbols: ReelSymbol[] = [];
     const handledAnchors = new Set<number>();
     for (const off of offsets) {
@@ -110,7 +111,19 @@ export class CascadePlacePhase extends ReelPhase<CascadePlacePhaseConfig> {
       handledAnchors.add(anchorRow);
       const sym = reel.getSymbolAt(off.row);
       sym.view.visible = true;
-      sym.view.alpha = off.offsetRows === 0 ? 1 : 0;
+      sym.view.alpha = 1;
+      if (off.offsetRows !== 0) {
+        // finalY = off.row * cellHeight (see ReelMotion.snapToGrid). A moving
+        // SURVIVOR (Moment B, originalRow >= 0) starts at its old row so it
+        // slides down; a NEW symbol (originalRow < 0) starts above the mask.
+        // Either way the view is clipped-or-visible-at-a-correct-position with
+        // alpha 1, so a stray render frame here can never vanish it. DropIn
+        // recomputes the same startY before tweening, so this is idempotent.
+        sym.view.y =
+          !this._config.initial && off.originalRow >= 0
+            ? off.originalRow * cellHeight
+            : off.row * cellHeight - reel.visibleRows * cellHeight;
+      }
       placedSymbols.push(sym);
     }
 

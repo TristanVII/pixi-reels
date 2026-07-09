@@ -160,7 +160,11 @@ export class CascadeDropInPhase extends ReelPhase<CascadeDropInPhaseConfig> {
       }
 
       // Compute startY for any mover (gravity-correct origin).
-      const finalY = sym.view.y;
+      // finalY is derived from the grid row (row * cellHeight, per
+      // ReelMotion.snapToGrid) rather than read from sym.view.y: PlacePhase now
+      // repositions movers to their drop-start Y (so they never park at alpha 0
+      // at grid Y), so view.y no longer holds the final grid Y here.
+      const finalY = off.row * cellHeight;
       let startY: number;
       switch (this._drop.distance) {
         case 'auto':
@@ -191,11 +195,10 @@ export class CascadeDropInPhase extends ReelPhase<CascadeDropInPhaseConfig> {
 
       if (skipForRole) {
         if (role === 'gravity' && isNewSymbol) {
-          // New symbol awaiting stage 2. invisible (alpha = 0) but parked
-          // at the FINAL grid Y, not at startY. placeSymbols already snapped
-          // view.y to grid Y; we leave it there so stage 2's `finalY =
-          // sym.view.y` read picks up the correct landing position. (Stage 2
-          // will reposition to startY for the actual drop-in tween.)
+          // New symbol awaiting stage 2: invisible (alpha = 0). Its landing Y
+          // is derived from the grid row (finalY = row * cellHeight), so its
+          // current view.y (left above the mask by PlacePhase) doesn't matter;
+          // stage 2 repositions it to startY before the drop-in tween.
           sym.view.alpha = 0;
           sym.view.visible = true;
         } else if (role === 'new' && !isNewSymbol) {
